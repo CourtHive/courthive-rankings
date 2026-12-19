@@ -27,5 +27,6 @@ verifyDepsBeforeRun: false
 # CourtHive workspace. Matches the pattern used by the other CourtHive repos.
 overrides:
   typescript: 6.0.3 # block native TS7 (no classic JS API — crashes tsc/nest/sonarjs); pairs with renovate TS-major block
+  'minimatch@11': ^11.0.10 # 11.0.6-11.0.9 carry an advisory (low); @nestjs/cli 12.0.15 and other dev tools pin 11.0.9 exactly
   '@courthive/provider-config': link:../provider-config
   competition-factory: link:../factory/packages/competition-factory
