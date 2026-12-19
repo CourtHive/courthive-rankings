@@ -2,13 +2,16 @@
 # ─────────────────────────────────────────────────────────────────────
 # pre-push — the validation gate for this repo.
 #
-# GitHub Actions CI is DISABLED here. This repo is private, private repos
-# draw on the org's paid Actions quota, and that quota ran out on
-# 2026-09-27 — every private-repo job began dying in ~2s with no runner
-# assigned while public repos stayed green. `.github/workflows/ci.yml` is
-# reduced to `workflow_dispatch` (manual only) and THIS HOOK is what
-# gates the code now. Do not re-enable that workflow without deciding
-# who pays for it.
+# `.github/workflows/ci.yml` runs only on demand (`workflow_dispatch`), so
+# THIS HOOK is what gates the code. It was switched off while the repository
+# was private and drew on a paid Actions quota; the repository is public
+# now, so turning CI back on for PRs is a deliberate, separate change.
+#
+# ── Public history guard (always, before anything else) ──
+#
+# scripts/check-public-history.sh refuses any pushed commit that does not
+# descend from this repository's public root: history from before the public
+# release lives in a private archive and must never be pushed here.
 #
 # ── What runs, and when ──
 #
@@ -33,6 +36,9 @@
 # ─────────────────────────────────────────────────────────────────────
 set -e
 
+REFS=$(cat)
+printf '%s\n' "$REFS" | sh scripts/check-public-history.sh "$@"
+
 FULL=0
 while read -r local_ref local_sha remote_ref remote_sha; do
   [ -z "$remote_ref" ] && continue
@@ -41,7 +47,9 @@ while read -r local_ref local_sha remote_ref remote_sha; do
   case "$remote_ref" in
     refs/heads/main|refs/heads/master) FULL=1 ;;
   esac
-done
+done <<REFS_EOF
+$REFS
+REFS_EOF
 
 if [ "$FULL" -eq 0 ]; then
   echo "── pre-push: not targeting main/master — fast guard only"

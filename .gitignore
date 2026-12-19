@@ -8,6 +8,9 @@ coverage
 .DS_Store
 .env
 .env.local
+# Backups and variants of .env hold the same secrets; only the example is tracked.
+.env.*
+!.env.example
 
 # Per-session Claude Code state: `settings.local.json` is personal and
 # `.claude/worktrees/` holds git worktrees (architectural standard A8), so this
