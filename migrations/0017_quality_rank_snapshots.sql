@@ -1,0 +1,32 @@
+-- 0017_quality_rank_snapshots.sql
+--
+-- Which ranking snapshots supplied the opponent ranks a run's quality-win
+-- points were computed from. R4 of the design notes
+-- (gap G2).
+--
+-- The engine reads an opponent's rank from a SCALE.RANKING timeItem on the
+-- participant inside the record it is given. Rankings never supplied one, so a
+-- quality-win point was earned only when the submitted record happened to carry
+-- ranks. Ingest now stamps them from our own lists (decision D1: the national
+-- list for the event's age division, gender and discipline, newest snapshot on
+-- or before the tournament start) onto an in-memory copy of the record.
+--
+-- The stamp is a property of the RUN, not of the tournament: the same record
+-- re-ingested a month later reads different snapshots and can earn different
+-- points. So the stored tournament_records row is never written back to, and
+-- the run records which snapshots it read, for audit and for explaining a
+-- quality-win total after the fact.
+--
+-- An array, not a join table: it is written once, in the run's own INSERT, and
+-- read only for audit. Snapshot ids are never deleted (a regeneration
+-- supersedes, it does not delete), so an id here keeps resolving.
+--
+-- Empty, not NULL, for a run that stamped nothing -- a policy with no quality
+-- wins, or no published list to read -- so "read no snapshots" is a value.
+--
+-- Reverse:
+--   ALTER TABLE ingestion_runs DROP COLUMN quality_rank_snapshot_ids;
+--   DELETE FROM schema_migrations WHERE filename = '0017_quality_rank_snapshots.sql';
+
+ALTER TABLE ingestion_runs
+  ADD COLUMN IF NOT EXISTS quality_rank_snapshot_ids uuid[] NOT NULL DEFAULT '{}';

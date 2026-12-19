@@ -1,0 +1,176 @@
+name: ci
+
+# Mirrors the structure of competition-factory-server / courthive-persons CI:
+# install with pnpm, run lint + check-types + tests, then build.
+
+on:
+  # ─────────────────────────────────────────────────────────────────
+  # DISABLED 2026-09-27 — this workflow no longer runs automatically.
+  #
+  # This repo is PRIVATE, and private repos draw on the organisation's
+  # PAID GitHub Actions quota. That quota ran out on 2026-09-27: every
+  # private-repo job began failing in ~2 seconds with no runner ever
+  # assigned, while public repos stayed green. Paying for it is not
+  # where the money should go, and waiting on (and being blocked by)
+  # GitHub was already costing time.
+  #
+  # The gate moved into `.husky/pre-push`, which runs THESE SAME steps
+  # locally when you push to the default branch. Work on `dev`, and
+  # checkpoint into the default branch LOCALLY with a merge commit
+  # (`git merge --no-ff dev`), then push — the hook runs the full
+  # suite then. A merge performed with GitHub's Merge button runs
+  # nothing, because the hook is client-side.
+  #
+  # Left here, reachable by hand, rather than deleted: the steps below
+  # are the canonical definition of this repo's gate, and `.husky/pre-push`
+  # is generated from them. If you re-enable automatic runs, decide who
+  # pays first.
+  # ─────────────────────────────────────────────────────────────────
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  ci:
+    name: lint + types + test + build
+    runs-on: ubuntu-latest
+
+    # `courthive-rankings` issues SQL from nine files and, until now, had no
+    # database in CI at all — architectural standard A11 names it as one of the
+    # repos whose persistence layer had no evidence behind it. That gap is what
+    # let the write-path parameter ceiling reach main green: the bind-parameter
+    # count of a multi-row INSERT is a WIRE PROTOCOL property, and a mocked
+    # repository spec will happily accept 70,000 parameters and report pass.
+    #
+    # Pinned to 18 because that is what production runs — `courthive_rankings`
+    # lives on Postgres 18 in production (upgraded from 15.19 on 2026-09-07). This pin exists to
+    # MIRROR PRODUCTION, so it moves when prod moves and never before: it sat at
+    # 15 while prod did, which is why it did not match the 18 that
+    # competition-factory-server and courthive-ams already pinned. Re-measure
+    # before changing it again — `sudo -u postgres psql -tAc "show
+    # server_version"` on the host — rather than copying a sibling repo.
+    #
+    # Evidence 18 is safe for this schema, not merely that the bump is green:
+    # the full migration chain 0001-0012 (`NULLS NOT DISTINCT`, two plpgsql
+    # triggers, an FK with RESTRICT) plus all 61 integration specs pass on 18.6,
+    # run on the upgraded prod cluster's own major before this pin moved.
+    services:
+      postgres:
+        image: postgres:18-alpine
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
+    steps:
+      - uses: actions/checkout@v7
+      # A pnpm that does not match this repo's `packageManager` pin writes an `@pnpm/exe` block
+      # into the lockfile; a pnpm that DOES match strips it out again. Committed, it makes every
+      # correctly-provisioned checkout permanently dirty and drowns real work in `git status`. It was
+      # cleaned out of six repos on 2026-09-08 and reappeared in two working trees the same
+      # afternoon, so the committed state needs a guard rather than vigilance.
+      #
+      # The pattern excludes `@pnpm/exe.<platform>` — those are legitimate optional deps of `pnpm`
+      # itself and every clean lockfile holds 24 of them, so the obvious grep fails every repo.
+      - name: Lockfiles must not carry an @pnpm/exe block
+        run: |
+          locks=$(git ls-files '*pnpm-lock.yaml')
+          if [ -z "$locks" ]; then
+            echo "::error::no tracked pnpm-lock.yaml found — this check would pass vacuously"
+            exit 1
+          fi
+          bad=0
+          while IFS= read -r f; do
+            if grep -qE "@pnpm/exe[^.]" "$f"; then
+              echo "::error file=$f::$f carries an @pnpm/exe block, written only by a pnpm that does not match this repo's packageManager pin. Reinstall with the pinned pnpm and commit the lockfile."
+              bad=1
+            fi
+          done <<LOCKS
+          $locks
+          LOCKS
+          exit $bad
+
+      - uses: pnpm/action-setup@v6
+        # pnpm version is resolved from package.json's `packageManager` field.
+        # Specifying `version:` here too makes the action error out with
+        # "Multiple versions of pnpm specified" (ERR_PNPM_BAD_PM_VERSION).
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+          cache: pnpm
+
+      # Rewrite `link:../<sibling>` deps to `latest` so CI can resolve them
+      # from npm. Locally the link points at a real sibling
+      # checkout, but the GitHub runner has no such directory. Both
+      # package.json and pnpm-workspace.yaml's `overrides:` need to be
+      # scrubbed — pnpm v11 reads overrides from the workspace file, and
+      # those win over the version pinned in package.json. Drop the
+      # lockfile so the new specifiers are resolved freshly.
+      - name: 'Strip link: deps for CI'
+        run: |
+          node -e "
+          const fs = require('fs');
+          const pkg = JSON.parse(fs.readFileSync('package.json', 'utf8'));
+          let changed = false;
+          for (const section of ['dependencies', 'devDependencies']) {
+            const deps = pkg[section] || {};
+            for (const k of Object.keys(deps)) {
+              if (typeof deps[k] === 'string' && deps[k].startsWith('link:')) {
+                deps[k] = 'latest';
+                changed = true;
+              }
+            }
+          }
+          if (changed) fs.writeFileSync('package.json', JSON.stringify(pkg, null, 2) + '\n');
+          // pnpm-workspace.yaml overrides win over package.json. Drop any
+          // line whose value is a link: spec so package.json's pinned
+          // version (e.g. competition-factory: 8.0.0) is used instead.
+          if (fs.existsSync('pnpm-workspace.yaml')) {
+            const before = fs.readFileSync('pnpm-workspace.yaml', 'utf8');
+            const after = before.split('\n').filter(line => !/:\s*link:\S+\s*\$/.test(line)).join('\n');
+            if (after !== before) fs.writeFileSync('pnpm-workspace.yaml', after);
+          }
+          "
+          rm -f pnpm-lock.yaml
+
+      - run: pnpm install
+      - run: pnpm lint
+      - run: pnpm check-types
+      - run: pnpm test
+      # The suite that talks to the service container. Each spec creates and
+      # drops its own scratch database and migrates it with scripts/migrate.cjs
+      # — the production runner, not a reimplementation — so the migration chain
+      # is exercised end to end on every run too.
+      - name: integration tests (real Postgres)
+        run: pnpm test:integration
+        env:
+          TEST_DATABASE_URL: postgres://postgres:postgres@localhost:5432/postgres
+
+      # The SAME suite again, east of UTC.
+      #
+      # node-postgres builds a `date` column into a JS Date at the process's
+      # LOCAL midnight, so reading UTC components off it moves the day for any
+      # process east of UTC — and ONLY east of UTC. This runner is UTC and the
+      # developer machines are UTC-4, both of which round-trip to the correct
+      # day, so the entire test estate was structurally incapable of expressing
+      # the defect until `calendarDate.integration.spec.ts` and this leg landed
+      # together. Auckland is UTC+12/13, the harshest offset available.
+      #
+      # Falsified 2026-09-07: with the `date` type parser removed, this leg
+      # reports 4 failures showing `2005-03-13` where `2005-03-14` was written,
+      # while the UTC leg above stays green on the value assertions. A leg
+      # without the spec, or a spec without the leg, proves nothing.
+      - name: integration tests (east of UTC — calendar-day regression)
+        run: pnpm test:integration
+        env:
+          TEST_DATABASE_URL: postgres://postgres:postgres@localhost:5432/postgres
+          TZ: Pacific/Auckland
+      - run: pnpm build

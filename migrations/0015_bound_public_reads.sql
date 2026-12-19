@@ -1,0 +1,102 @@
+-- 0015_bound_public_reads.sql
+--
+-- The indexes #98 deliberately did not take, and the one that finishes bounding
+-- the `@Public()` rankings controller. No schema change: no column is added,
+-- dropped or retyped, and no row is written. Number 0015 is the next free one —
+-- the block reserved in the design notes
+-- ends at 0014.
+--
+-- WHY THIS IS A SEPARATE MIGRATION FROM #98. That PR bounded what the bundle
+-- MATERIALISES — the rows crossing the wire, the accumulator map, the JSON the
+-- CFS proxy buffers on the mutation server's heap, which is the harm
+-- architectural standard A7 names. It did not bound the pages Postgres reads,
+-- and its code comment says so. Closing that needs an index rather than a query
+-- change, and taking an unreserved migration number for an index that would
+-- have sat on ~1,000 rows was the wrong trade at the time. It is the right one
+-- now, and it is cheapest now: `point_awards` in production held 5,422
+-- rows today and is modelled to reach ~160M/year.
+--
+-- ---------------------------------------------------------------------------
+-- 1. point_awards (ingestion_run_id, end_date)
+-- ---------------------------------------------------------------------------
+-- `BundleService.fetchAccumulators` is
+--
+--   FROM point_awards pa
+--   JOIN ingestion_runs ir ON ir.ingestion_run_id = pa.ingestion_run_id
+--   WHERE ir.superseded_by IS NULL
+--     AND pa.end_date BETWEEN $1 AND $2
+--     AND ir.provider_id = $3
+--
+-- and there was no index Postgres could drive it from. `point_awards_lookup`
+-- (0003) leads with `policy_name, policy_version`, which this query does not
+-- filter on. There is no index on `ingestion_run_id` at all — a FOREIGN KEY
+-- does not create one — so the provider join had to hash a full scan of
+-- `point_awards`.
+--
+-- (ingestion_run_id, end_date) makes the SCOPED bundle — the only shape new
+-- consumers issue — a nested loop: index-scan the provider's active runs, then
+-- for each run seek straight to its awards inside the rolling window. Both
+-- predicates are served by one index and the window never leaves it.
+--
+-- ORDER OF THE KEY COLUMNS is the whole design. `ingestion_run_id` leads
+-- because it is the join key and the equality predicate; `end_date` follows as
+-- the range. A range column ahead of an equality column stops the index being
+-- usable for the equality at all.
+--
+-- WHAT IT DOES NOT COVER, said out loud: the UNSCOPED bundle (`?provider`
+-- omitted) still walks the table filtered by date. That is deliberate. Serving
+-- it would need a second index on `(end_date)` alone, ~2-3 GB/year at the
+-- modelled volume, to serve a call shape `BundleService` itself documents as "a
+-- transitional fallback for the legacy no-param consumers; new consumers always
+-- pass ?provider". The LIMIT from #98 still caps what that shape materialises.
+-- When the last no-param caller is gone, this note can go with it; if instead
+-- the unscoped bundle becomes load-bearing, add `(end_date)` then and record
+-- why.
+--
+-- ---------------------------------------------------------------------------
+-- 2. ingestion_runs (provider_id, tournament_id) WHERE superseded_by IS NULL
+-- ---------------------------------------------------------------------------
+-- REPLACES `ingestion_runs_provider_active` (0009), which was the same partial
+-- index on `(provider_id)` alone. Replaced rather than added: the new index has
+-- `provider_id` as its leading column, so every lookup the old one served it
+-- still serves, and keeping both would pay for two indexes to answer one
+-- question.
+--
+-- `GET /rankings/ingested` runs
+--
+--   SELECT DISTINCT ir.tournament_id FROM ingestion_runs ir
+--    WHERE ir.superseded_by IS NULL AND ir.provider_id = $1
+--
+-- and it is the last unbounded query on the rankings controller, which the CFS
+-- proxy publishes with `@All('*splat')` + `@Public()`. #98 left it alone on
+-- purpose: a LIMIT on a `SELECT DISTINCT` bounds the payload and NOT the scan,
+-- because the aggregate has to see every row before it can emit the first one.
+-- It would have looked bounded without being bounded, which is worse than
+-- leaving it visibly open.
+--
+-- With `tournament_id` as the second key column the whole query is an
+-- index-only scan of one provider's slice, already in tournament_id order, so
+-- the DISTINCT is a cheap adjacent-duplicate skip rather than a hash over the
+-- table. The payload cap lands in the same PR.
+--
+-- ---------------------------------------------------------------------------
+-- Locking
+-- ---------------------------------------------------------------------------
+-- Plain CREATE INDEX, which takes a SHARE lock and blocks writes to the table
+-- while it builds. Instant at today's row counts (5,422 awards, 22 ingestion
+-- runs in production; the dev and test databases are smaller). CREATE INDEX
+-- CONCURRENTLY is NOT available here: `scripts/migrate.cjs` runs each file
+-- inside a transaction so a failure cannot leave a half-applied migration, and
+-- CONCURRENTLY cannot run in one. When `point_awards` is large enough for the
+-- lock to matter, build that index by hand with CONCURRENTLY during a window
+-- and let the IF NOT EXISTS below turn the migration into a no-op — which is
+-- the reason it is written IF NOT EXISTS rather than bare.
+
+CREATE INDEX IF NOT EXISTS point_awards_run_end_date
+  ON point_awards (ingestion_run_id, end_date);
+
+CREATE INDEX IF NOT EXISTS ingestion_runs_provider_tournament_active
+  ON ingestion_runs (provider_id, tournament_id)
+  WHERE superseded_by IS NULL;
+
+DROP INDEX IF EXISTS ingestion_runs_provider_active;

@@ -1,0 +1,31 @@
+allowBuilds:
+  '@nestjs/core': true
+  '@swc/core': true
+  unrs-resolver: true
+
+# pnpm v11 reads project-level settings from pnpm-workspace.yaml (not from
+# .npmrc, which pnpm v11.1.3 no longer merges for non-auth keys).
+#
+# minimumReleaseAge: 0 disables pnpm v11's supply-chain freshness policy
+#   so Renovate bumps to recently-published deps (e.g. CourtHive-owned
+#   factory/components/i18n that ship multiple times per day, or vendor
+#   patch releases like @nestjs/* within 24h of publish) don't block
+#   installs or husky pre-commit hooks.
+# verifyDepsBeforeRun: false suppresses the deps-status check that fires
+#   before every `pnpm <script>` invocation. The check is noise here
+#   because lockfiles are routinely briefly stale (link:../ overrides
+#   shift between branches; workspace scripts delete lockfiles before
+#   each build cycle).
+minimumReleaseAge: 0
+verifyDepsBeforeRun: false
+
+# CourtHive-owned packages are published to npm but during local
+# development we want to resolve them against sibling clones so changes
+# show up without a publish cycle. Each package.json dependency pins the
+# published version for production / npm consumers; these overrides
+# redirect the resolution to the sibling clone when installing under the
+# CourtHive workspace. Matches the pattern used by the other CourtHive repos.
+overrides:
+  typescript: 6.0.3 # block native TS7 (no classic JS API — crashes tsc/nest/sonarjs); pairs with renovate TS-major block
+  '@courthive/provider-config': link:../provider-config
+  competition-factory: link:../factory/packages/competition-factory

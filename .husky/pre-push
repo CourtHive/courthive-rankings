@@ -1,0 +1,88 @@
+#!/usr/bin/env sh
+# ─────────────────────────────────────────────────────────────────────
+# pre-push — the validation gate for this repo.
+#
+# GitHub Actions CI is DISABLED here. This repo is private, private repos
+# draw on the org's paid Actions quota, and that quota ran out on
+# 2026-09-27 — every private-repo job began dying in ~2s with no runner
+# assigned while public repos stayed green. `.github/workflows/ci.yml` is
+# reduced to `workflow_dispatch` (manual only) and THIS HOOK is what
+# gates the code now. Do not re-enable that workflow without deciding
+# who pays for it.
+#
+# ── What runs, and when ──
+#
+# Pushing to main/master runs the FULL gate — exactly the steps ci.yml
+# used to run. Pushing dev or a feature branch runs a fast guard, so the
+# slow suite fires once per merge rather than once per commit.
+#
+# The intended flow (`dev` is the integration branch, and
+# a checkpoint into `main` is a MERGE COMMIT, never a fast-forward or a
+# squash):
+#     git checkout -b <branch> origin/dev && ...work...
+#     git push origin <branch>       # fast guard; open the PR into dev
+#     # run the FULL gate locally before merging that PR — nothing else will
+#     git checkout main && git merge --no-ff dev
+#     git push origin main           # FULL gate runs here (the checkpoint)
+#
+# ⚠️ A `dev -> main` merge done with GitHub's Merge button advances the
+# branch SERVER-SIDE and this hook never runs. The gate is only real for
+# a LOCAL push. Checkpoint locally and push.
+#
+# Override, deliberately explicit: git push --no-verify
+# ─────────────────────────────────────────────────────────────────────
+set -e
+
+FULL=0
+while read -r local_ref local_sha remote_ref remote_sha; do
+  [ -z "$remote_ref" ] && continue
+  # A branch DELETION pushes an all-zero local sha — nothing to validate.
+  case "$local_sha" in *[!0]*) ;; *) continue ;; esac
+  case "$remote_ref" in
+    refs/heads/main|refs/heads/master) FULL=1 ;;
+  esac
+done
+
+if [ "$FULL" -eq 0 ]; then
+  echo "── pre-push: not targeting main/master — fast guard only"
+  echo "   → pnpm lint"
+  pnpm lint
+  echo "   → pnpm check-types"
+  pnpm check-types
+  exit 0
+fi
+
+echo "── pre-push: target is main/master — running the FULL gate (replaces ci.yml)"
+echo "   this repo's gate includes test:integration, which needs a local Postgres."
+echo "   if it cannot connect the push is BLOCKED rather than silently skipped."
+echo "   → pnpm lint"
+pnpm lint
+echo "   → pnpm check-types"
+pnpm check-types
+echo "   → pnpm test"
+pnpm test
+# ── test:integration precondition ───────────────────────────────────
+# These specs each create and drop their own scratch database, and they
+# take the cluster from TEST_DATABASE_URL. CI supplied it via a service
+# container (postgres:18-alpine, user `postgres`); a dev box usually has
+# no `postgres` ROLE, so an unset variable surfaced as the useless
+# `error: role "postgres" does not exist` on 2026-09-27 and blocked the
+# push with no clue why.
+#
+# Checked up front so the failure names its own fix. NOT defaulted to a
+# guessed URL: silently pointing the suite at the wrong cluster is worse
+# than stopping, and these specs CREATE AND DROP databases.
+if [ -z "${TEST_DATABASE_URL:-}" ]; then
+  echo "   ✗ TEST_DATABASE_URL is not set, and this repo's gate includes test:integration."
+  echo "     Point it at a throwaway cluster you do not mind writing to, e.g.:"
+  echo "       export TEST_DATABASE_URL=\"postgres://$(whoami)@<host>:<port>/postgres\""
+  echo "     Then push again. To skip the gate entirely: git push --no-verify"
+  exit 1
+fi
+
+echo "   → pnpm test:integration"
+pnpm test:integration
+echo "   → pnpm build"
+pnpm build
+
+echo "── pre-push: full gate PASSED"

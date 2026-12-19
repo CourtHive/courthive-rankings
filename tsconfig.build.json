@@ -1,0 +1,14 @@
+{
+  "extends": "./tsconfig.json",
+  "exclude": [
+    "node_modules",
+    "dist",
+    "build",
+    "test",
+    "migrations",
+    "**/*spec.ts",
+    "src/tests/**",
+    "vitest.config.mts",
+    "vitest.integration.config.mts"
+  ]
+}
