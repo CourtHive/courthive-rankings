@@ -60,6 +60,16 @@
       "enabled": false
     },
     {
+      "matchPackageNames": [
+        "typescript"
+      ],
+      "matchUpdateTypes": [
+        "major"
+      ],
+      "enabled": false,
+      "description": "Block TypeScript major bumps. TS7 ships the native (Go) compiler, whose JS API shim lacks getParsedCommandLineOfConfigFile \u2014 @nestjs/cli's `nest start`/`nest build` crash on it. Re-enable deliberately once the toolchain supports TS7."
+    },
+    {
       "description": "Every @nestjs/* package must move together. The v12 line is ESM-only (\"type\": \"module\", a single ./index.js, no require condition), so a nest-monorepo major that lands without its siblings is red no matter what — factory closed three such PRs as superseded before grouping them. Mirrors the rule in factory and competition-factory-server.",
       "matchPackageNames": [
         "@nestjs/**"
