@@ -4,28 +4,19 @@ name: ci
 # install with pnpm, run lint + check-types + tests, then build.
 
 on:
-  # ─────────────────────────────────────────────────────────────────
-  # DISABLED 2026-09-27 — this workflow no longer runs automatically.
+  # Every pull request, every push to `main`, and by hand.
   #
-  # This repo is PRIVATE, and private repos draw on the organisation's
-  # PAID GitHub Actions quota. That quota ran out on 2026-09-27: every
-  # private-repo job began failing in ~2 seconds with no runner ever
-  # assigned, while public repos stayed green. Paying for it is not
-  # where the money should go, and waiting on (and being blocked by)
-  # GitHub was already costing time.
+  # Turned off 2026-09-27 while the repository was private and drew on the
+  # organisation's paid Actions quota; turned back on 2026-12-19 once it
+  # was public, where Actions minutes are free. `main` requires this job's
+  # check by name (`lint + types + test + build`), so renaming the job
+  # means updating the branch protection in the same change.
   #
-  # The gate moved into `.husky/pre-push`, which runs THESE SAME steps
-  # locally when you push to the default branch. Work on `dev`, and
-  # checkpoint into the default branch LOCALLY with a merge commit
-  # (`git merge --no-ff dev`), then push — the hook runs the full
-  # suite then. A merge performed with GitHub's Merge button runs
-  # nothing, because the hook is client-side.
-  #
-  # Left here, reachable by hand, rather than deleted: the steps below
-  # are the canonical definition of this repo's gate, and `.husky/pre-push`
-  # is generated from them. If you re-enable automatic runs, decide who
-  # pays first.
-  # ─────────────────────────────────────────────────────────────────
+  # `.husky/pre-push` still runs these same steps locally before a push to
+  # `main`. It is the faster signal; this workflow is the one GitHub can see.
+  pull_request:
+  push:
+    branches: [main]
   workflow_dispatch:
 
 permissions:

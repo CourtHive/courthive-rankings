@@ -2,10 +2,9 @@
 # ─────────────────────────────────────────────────────────────────────
 # pre-push — the validation gate for this repo.
 #
-# `.github/workflows/ci.yml` runs only on demand (`workflow_dispatch`), so
-# THIS HOOK is what gates the code. It was switched off while the repository
-# was private and drew on a paid Actions quota; the repository is public
-# now, so turning CI back on for PRs is a deliberate, separate change.
+# `.github/workflows/ci.yml` runs the same gate on every pull request and
+# every push to `main`, and `main` requires it. This hook runs it locally
+# first, so a red suite is caught before it leaves the machine.
 #
 # ── Public history guard (always, before anything else) ──
 #
@@ -15,8 +14,8 @@
 #
 # ── What runs, and when ──
 #
-# Pushing to main/master runs the FULL gate — exactly the steps ci.yml
-# used to run. Pushing dev or a feature branch runs a fast guard, so the
+# Pushing to main/master runs the FULL gate — the same steps ci.yml
+# runs. Pushing dev or a feature branch runs a fast guard, so the
 # slow suite fires once per merge rather than once per commit.
 #
 # The intended flow (`dev` is the integration branch, and
