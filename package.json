@@ -2,7 +2,7 @@
   "name": "courthive-rankings",
   "packageManager": "pnpm@12.27.0",
   "private": true,
-  "version": "0.12.0",
+  "version": "0.12.1",
   "description": "Ranking pipeline for the CourtHive ecosystem: ingests CODES tournament records, computes point awards via factory, and produces sliding-window ranking snapshots. NestJS + Postgres.",
   "author": "Charles Allen <charles@CourtHive.com> (CourtHive.com)",
   "license": "MIT",
