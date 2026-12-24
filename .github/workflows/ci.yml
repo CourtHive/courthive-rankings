@@ -48,7 +48,7 @@ jobs:
     # run on the upgraded prod cluster's own major before this pin moved.
     services:
       postgres:
-        image: postgres:18-alpine
+        image: postgres:19-alpine
         env:
           POSTGRES_USER: postgres
           POSTGRES_PASSWORD: postgres
