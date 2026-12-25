@@ -8,7 +8,10 @@
 // inclusive [asOfDate - rollingPeriodDays, asOfDate] in calendar days, 365 days when a policy declares no period.
 import { tools } from 'competition-factory';
 
-export const { computeAwardWindow, rollingPeriodDaysFrom } = tools.rankings;
+// Typed by `typeof`, not inferred from a destructure: an inferred type here names the factory's internal `rankings`
+// module, which declaration emit cannot reference (TS4023 from TypeScript 7.1).
+export const computeAwardWindow: typeof tools.rankings.computeAwardWindow = tools.rankings.computeAwardWindow;
+export const rollingPeriodDaysFrom: typeof tools.rankings.rollingPeriodDaysFrom = tools.rankings.rollingPeriodDaysFrom;
 
 /** a period in days, not the literal type the factory's constant carries */
 export const DEFAULT_ROLLING_PERIOD_DAYS: number = tools.rankings.DEFAULT_ROLLING_PERIOD_DAYS;
