@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.12.2](https://github.com/CourtHive/courthive-rankings/compare/v0.12.1...v0.12.2) (2026-12-25)
+
+
+### Bug Fixes
+
+* **deps:** update competition-factory to 8.7.0 ([#19](https://github.com/CourtHive/courthive-rankings/issues/19)) ([0dff690](https://github.com/CourtHive/courthive-rankings/commit/0dff69042f99d6655c1ca8e506e80c43ecdfd661))
+* **types:** type the award-window re-exports explicitly ([#18](https://github.com/CourtHive/courthive-rankings/issues/18)) ([031e4fd](https://github.com/CourtHive/courthive-rankings/commit/031e4fdd53b4c9c64eee6e9a5a602951b380a633))
+
 ## [0.12.1](https://github.com/CourtHive/courthive-rankings/compare/v0.12.0...v0.12.1) (2026-12-20)
 
 
