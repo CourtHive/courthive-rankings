@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.12.3](https://github.com/CourtHive/courthive-rankings/compare/v0.12.2...v0.12.3) (2026-12-26)
+
+
+### Bug Fixes
+
+* **deps:** update competition-factory to 8.7.1 ([#23](https://github.com/CourtHive/courthive-rankings/issues/23)) ([14ce6ea](https://github.com/CourtHive/courthive-rankings/commit/14ce6eae26654d875b863cdd98f48f5b4285394e))
+
 ## [0.12.2](https://github.com/CourtHive/courthive-rankings/compare/v0.12.1...v0.12.2) (2026-12-25)
 
 
